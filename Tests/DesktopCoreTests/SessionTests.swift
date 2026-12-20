@@ -15,8 +15,11 @@ private final class TestChannel: Channel {
     var sent = [(Message, Data)]()
     var closed = false
     var onSend: ((Message) -> Void)?
+    var onStart: (() -> Void)?
 
-    func start() { ready?() }
+    func start() {
+        if let onStart { onStart() } else { ready?() }
+    }
     func next() {}
     func send(_ kind: Message, _ data: Data) {
         XCTAssertFalse(closed)
@@ -100,6 +103,46 @@ final class SessionTests: XCTestCase {
         XCTAssertTrue(control.closed && display.closed)
         XCTAssertNil(host.image)
         XCTAssertEqual(host.phase, .idle)
+    }
+
+    @MainActor func testRefusedViewerRetriesOnlySelectedAddressAndStops() throws {
+        let address = try Address.resolve("192.168.5.11")
+        let pin = String(repeating: "c", count: 64)
+        var time = 100.0
+        var requests = [TestChannel]()
+        var request = expectation(description: "first connection")
+        let viewer = Session(uptime: { time }, openChannel: { endpoint, fingerprint in
+            XCTAssertEqual(endpoint, address)
+            XCTAssertEqual(fingerprint, pin)
+            let link = TestChannel()
+            requests.append(link)
+            link.onStart = { request.fulfill() }
+            return link
+        })
+        defer { viewer.stop() }
+        viewer.mode = .viewer
+        viewer.host = "192.168.5.11"
+        viewer.pin = pin
+        viewer.start()
+        wait(for: [request], timeout: 2)
+        for delay in [1, 2, 4, 8, 16] {
+            let link = try XCTUnwrap(requests.last)
+            link.failure?("Connection refused")
+            XCTAssertTrue(link.closed)
+            XCTAssertEqual(viewer.phase, .retrying)
+            XCTAssertTrue(viewer.status.contains("Retrying in \(delay)s"))
+            XCTAssertNil(viewer.image)
+            XCTAssertFalse(viewer.canSend)
+            request = expectation(description: "retry after \(delay)s")
+            time += Double(delay)
+            wait(for: [request], timeout: 2)
+        }
+        requests.last?.failure?("Connection refused")
+        XCTAssertEqual(requests.count, 6)
+        XCTAssertTrue(requests.allSatisfy(\.closed))
+        XCTAssertTrue(requests.allSatisfy { $0.sent.isEmpty })
+        XCTAssertEqual(viewer.phase, .idle)
+        XCTAssertTrue(viewer.status.contains("Connection refused"))
     }
 
     @MainActor func testViewerOrderingAndDisconnect() throws {
@@ -222,6 +265,77 @@ final class SessionTests: XCTestCase {
         XCTAssertEqual(streams.count, 3)
         XCTAssertTrue(streams.dropLast().allSatisfy(\.stopped))
         XCTAssertEqual(decoder.image?.pixels, Data(repeating: 7, count: grid.bytes))
+    }
+
+    @MainActor func testReconnectNeedsFreshApprovalAndCannotReplayControl() throws {
+        var time = 100.0
+        let pin = String(repeating: "a", count: 64)
+        let address = try Address.resolve("100.74.8.9")
+        let host = Session(events: RemoteInput(authorized: { true }, deliver: { _ in
+            XCTFail("Unexpected posted input")
+        }), makeCapture: { FixtureCapture() }, uptime: { time })
+        host.mode = .host
+        host.phase = .listening
+        host.selected = 42
+        host.displays = [Display(id: 42, name: "Fixture", bounds: CGRect(x: 0, y: 0, width: 64, height: 64),
+                                width: 64, height: 64)]
+        var pending = expectation(description: "first approval")
+        var ack = expectation(description: "first baseline")
+        var links = [TestChannel]()
+        let viewer = Session(uptime: { time }, openChannel: { endpoint, fingerprint in
+            XCTAssertEqual(endpoint, address)
+            XCTAssertEqual(fingerprint, pin)
+            let server = TestChannel(), client = TestChannel()
+            server.other = client
+            client.other = server
+            links.append(client)
+            server.onSend = { if $0 == .challenge { pending.fulfill() } }
+            client.onSend = { if $0 == .ack { ack.fulfill() } }
+            host.register(server)
+            return client
+        })
+        defer { viewer.stop(); host.stop() }
+        viewer.mode = .viewer
+        viewer.host = " 100.74.8.9\n"
+        viewer.pin = pin
+        viewer.start()
+        wait(for: [pending], timeout: 2)
+        host.grant = true
+        host.approve()
+        wait(for: [ack], timeout: 2)
+        XCTAssertTrue(viewer.canSend)
+        let oldControl = try XCTUnwrap(links.last)
+        let oldToken = try XCTUnwrap(oldControl.sent.first { $0.0 == .bind }?.1)
+        viewer.send(Input(.move, x: 0.7))
+        oldControl.other?.failure?("outage")
+        oldControl.failure?("outage")
+        XCTAssertTrue(links.allSatisfy(\.closed))
+        XCTAssertEqual(viewer.phase, .retrying)
+        XCTAssertFalse(viewer.canSend)
+        XCTAssertNil(viewer.image)
+        // Restore the fixture server without opening an actual listener.
+        host.phase = .listening
+        host.displays[0] = Display(id: 42, name: "Resized", bounds: CGRect(x: 0, y: 0, width: 80, height: 64),
+                                   width: 80, height: 64)
+        pending = expectation(description: "new approval")
+        ack = expectation(description: "fresh baseline")
+        time += 1.1
+        wait(for: [pending], timeout: 2)
+        XCTAssertEqual(host.phase, .pending)
+        XCTAssertFalse(host.grant)
+        XCTAssertFalse(host.control)
+        XCTAssertNil(viewer.image)
+        viewer.send(Input(.keyDown, code: 12))
+        host.approve()
+        wait(for: [ack], timeout: 2)
+        XCTAssertEqual(links.count, 4)
+        let newControl = try XCTUnwrap(links.last)
+        XCTAssertNotEqual(try XCTUnwrap(newControl.sent.first { $0.0 == .bind }?.1), oldToken)
+        XCTAssertEqual(viewer.image?.grid, try Grid(80, 64))
+        XCTAssertEqual(viewer.image?.pixels, Data(repeating: 7, count: 80 * 64 * 4))
+        XCTAssertFalse(viewer.canSend)
+        viewer.send(Input(.down))
+        XCTAssertFalse(links.flatMap(\.sent).contains { $0.0 == .input })
     }
 
     @MainActor func testPairedSessionsTimeoutWhileHoldingInput() throws {
