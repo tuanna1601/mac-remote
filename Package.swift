@@ -7,6 +7,7 @@ let package = Package(
     targets: [
         .target(name: "DesktopCore"),
         .executableTarget(name: "Benchmark", dependencies: ["DesktopCore"]),
-        .testTarget(name: "DesktopCoreTests", dependencies: ["DesktopCore"])
+        .target(name: "MacRemote", dependencies: ["DesktopCore"]),
+        .testTarget(name: "DesktopCoreTests", dependencies: ["DesktopCore", "MacRemote"])
     ]
 )
