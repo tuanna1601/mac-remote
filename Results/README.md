@@ -1,6 +1,14 @@
 # Prototype results
 
-Apple silicon, macOS 15.7.3, release build. Synthetic fixtures only. No desktop pixels or network traffic were collected.
+## Live ZeroTier check
+
+On 2026-12-20 the tester reported a successful view-only connection between two Macs over ZeroTier. Moving a window on the host updated the viewer. An earlier TCP probe had returned a refusal. The cause of that refusal was not established.
+
+This confirms that the desktop appeared and updated in that session. The tester did not report whether the path was direct or relayed, either Mac's access network, resolution, frame rate or latency. Remote input and recovery need separate checks.
+
+## Synthetic reconstruction
+
+Apple silicon, macOS 15.7.3, release build. The benchmarks below use synthetic fixtures. They collected no desktop pixels or network traffic.
 
 | Workload | 1080p baseline bytes | 1080p subsequent bytes | 4K baseline bytes | 4K subsequent bytes |
 | --- | ---: | ---: | ---: | ---: |
@@ -29,6 +37,6 @@ The test suite fed generated Core Video buffers with padded rows into the app's 
 
 ## Remaining acceptance checks
 
-- This environment exposed zero display width, no Metal device, no Screen Recording or event-posting access. Live local capture, Metal presentation, real resize, keyboard and mouse behavior, held-key release, lock and permission revocation need a graphical Mac.
-- The sandbox denied a loopback listener with EPERM. The test suite checks the certificate match, token lifecycle, session ordering and disconnection with generated certificates and in-memory channels. Actual TLS handshakes and two-Mac LAN behavior remain untested.
-- No live Tailscale or ZeroTier runs, direct or relayed. All fixed-to-5G, 5G-to-fixed, independent 5G, hotspot handoff and outage cases remain untested on both providers. No real throttled-link or Apple Screen Sharing comparison ran. LAN p95 under 80 ms, 30 fps and mobile p95 within RTT plus 150 ms remain design targets.
+- The automated environment exposed zero display width, no Metal device and no Screen Recording or event-posting access. Local demo pixel comparisons, native Retina capture, real resize, keyboard and mouse behavior, held-key release, lock and permission revocation need a graphical Mac.
+- The sandbox denied a loopback listener with EPERM. The successful ZeroTier session exercised normal pairing. A live wrong-pin rejection and two-Mac LAN performance remain unverified.
+- No live Tailscale run or confirmed direct or relayed path on either provider. Fixed-to-5G, 5G-to-fixed, independent 5G, hotspot handoff and outage cases remain unverified on both providers. No real throttled-link or Apple Screen Sharing comparison ran. LAN p95 under 80 ms, 30 fps and mobile p95 within RTT plus 150 ms remain design targets.
