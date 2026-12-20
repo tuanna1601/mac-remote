@@ -30,11 +30,21 @@ final class DesktopView: MTKView {
         colorPixelFormat = .bgra8Unorm
         colorspace = CGColorSpace(name: CGColorSpace.sRGB)
         clearColor = MTLClearColorMake(0.035, 0.04, 0.055, 1)
+        do {
+            guard let device, let queue = device.makeCommandQueue() else { throw DesktopError.failed("Metal unavailable.") }
+            self.queue = queue
+            pipeline = try Self.makePipeline(device: device, pixelFormat: colorPixelFormat)
+        } catch {
+            DispatchQueue.main.async { [weak self] in self?.session?.stop(error.localizedDescription) }
+        }
+    }
+
+    static func makePipeline(device: MTLDevice, pixelFormat: MTLPixelFormat) throws -> MTLRenderPipelineState {
         let shader = """
         #include <metal_stdlib>
         using namespace metal;
         struct Vertex { float4 position [[position]]; float2 uv; };
-        vertex Vertex quad(uint id [[vertex_id]]) {
+        vertex Vertex desktopVertex(uint id [[vertex_id]]) {
             float2 uv = float2(id & 1, id >> 1);
             return {float4(uv.x * 2 - 1, 1 - uv.y * 2, 0, 1), uv};
         }
@@ -43,18 +53,16 @@ final class DesktopView: MTKView {
             return float4(image.sample(s, in.uv).rgb, 1);
         }
         """
-        do {
-            guard let device, let queue = device.makeCommandQueue() else { throw DesktopError.failed("Metal unavailable.") }
-            self.queue = queue
-            let library = try device.makeLibrary(source: shader, options: nil)
-            let desc = MTLRenderPipelineDescriptor()
-            desc.vertexFunction = library.makeFunction(name: "quad")
-            desc.fragmentFunction = library.makeFunction(name: "desktop")
-            desc.colorAttachments[0].pixelFormat = colorPixelFormat
-            pipeline = try device.makeRenderPipelineState(descriptor: desc)
-        } catch {
-            DispatchQueue.main.async { [weak self] in self?.session?.stop(error.localizedDescription) }
+        let library = try device.makeLibrary(source: shader, options: nil)
+        guard let vertex = library.makeFunction(name: "desktopVertex"),
+              let fragment = library.makeFunction(name: "desktop") else {
+            throw DesktopError.failed("Missing desktop shader function.")
         }
+        let desc = MTLRenderPipelineDescriptor()
+        desc.vertexFunction = vertex
+        desc.fragmentFunction = fragment
+        desc.colorAttachments[0].pixelFormat = pixelFormat
+        return try device.makeRenderPipelineState(descriptor: desc)
     }
 
     func update(_ frame: Frame, revision: Int, tiles: [Int]) {
