@@ -5,6 +5,29 @@ import Security
 import XCTest
 
 final class TransportTests: XCTestCase {
+    func testHostAddressSuggestions() throws {
+        for name in ["192.168.5.11", "100.74.8.9", "fd7a:115c:a1e0::a"] {
+            XCTAssertTrue(Address.shareable(try Address.resolve(name)))
+        }
+        for name in ["127.0.0.1", "::1", "fe80::1", "169.254.1.2", "203.0.113.1", "2001:db8::1"] {
+            XCTAssertFalse(Address.shareable(NWEndpoint.Host(name)))
+        }
+        let local = Address.localHosts()
+        XCTAssertEqual(Set(local).sorted(), local)
+        for name in local { XCTAssertTrue(Address.shareable(try Address.resolve(name))) }
+    }
+
+    func testInitialRefusalUsesSessionBackoffButHandoffsCanRecover() throws {
+        let peer = "192.168.5.11:49431"
+        let refusal = NWError.posix(.ECONNREFUSED)
+        let reason = try XCTUnwrap(Link.connectionFailure(.waiting(refusal), established: false, peer: peer))
+        XCTAssertTrue(reason.contains(peer))
+        XCTAssertTrue(reason.contains("Listen"))
+        XCTAssertEqual(Link.connectionFailure(.failed(refusal), established: false, peer: peer), reason)
+        XCTAssertNil(Link.connectionFailure(.waiting(refusal), established: true, peer: peer))
+        XCTAssertNil(Link.connectionFailure(.waiting(.posix(.ENETDOWN)), established: false, peer: peer))
+    }
+
     func testApprovalScopeAndReplay() throws {
         let event = Input(.keyDown, code: 27, generation: 3)
         var grant = try HostGrant(control: true)

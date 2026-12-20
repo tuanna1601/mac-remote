@@ -52,6 +52,27 @@ private final class FixtureCapture: DisplayCapture {
 }
 
 final class SessionTests: XCTestCase {
+    @MainActor func testListenStatusAndRecovery() {
+        let host = Session()
+        host.mode = .host
+        host.phase = .listening
+        host.listenerChanged(.waiting(.posix(.ENETDOWN)))
+        XCTAssertFalse(host.listenerReady)
+        XCTAssertTrue(host.status.contains("Waiting to listen"))
+        host.listenerChanged(.ready)
+        XCTAssertTrue(host.listenerReady)
+        XCTAssertTrue(host.status.contains("Listening on TCP 49431"))
+        host.phase = .pending
+        host.status = "Verify code"
+        host.listenerChanged(.waiting(.posix(.ENETDOWN)))
+        host.listenerChanged(.ready)
+        XCTAssertEqual(host.status, "Verify code")
+        host.listenerChanged(.failed(.posix(.EADDRINUSE)))
+        XCTAssertEqual(host.phase, .idle)
+        XCTAssertFalse(host.listenerReady)
+        XCTAssertTrue(host.status.contains("49431 is already in use"))
+    }
+
     @MainActor func testHostApprovalAndStop() throws {
         let host = Session()
         host.mode = .host

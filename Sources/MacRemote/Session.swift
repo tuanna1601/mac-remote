@@ -51,6 +51,7 @@ final class Session: ObservableObject {
     @Published var canSend = false
     @Published var code = ""
     @Published var fingerprint = ""
+    @Published private(set) var listenerReady = false
     @Published var identityFile: URL?
     @Published var password = ""
     @Published var workload = "Idle"
@@ -146,11 +147,7 @@ final class Session: ObservableObject {
                 }
                 server.stateUpdateHandler = { [weak self, weak server] state in
                     guard let self, self.listener === server, server != nil else { return }
-                    switch state {
-                    case .failed(let error): self.stop(error.localizedDescription)
-                    case .ready: self.status = "Listening on TCP \(Link.port.rawValue) · Capture off"
-                    default: break
-                    }
+                    self.listenerChanged(state)
                 }
                 server.start(queue: .main)
             case .viewer:
@@ -158,7 +155,7 @@ final class Session: ObservableObject {
                 phase = .connecting
                 deadline = now + 15
                 status = "Resolving private address…"
-                let name = host
+                let name = host.trimmingCharacters(in: .whitespacesAndNewlines)
                 let current = codec
                 DispatchQueue.global().async { [weak self] in
                     let result = Result { try Address.resolve(name) }
@@ -172,10 +169,28 @@ final class Session: ObservableObject {
         } catch { stop(error.localizedDescription) }
     }
 
+    func listenerChanged(_ state: NWListener.State) {
+        let port = Link.port.rawValue
+        switch state {
+        case .waiting(let error):
+            listenerReady = false
+            if phase == .listening { status = "Waiting to listen on TCP \(port) · \(error.localizedDescription)" }
+        case .failed(.posix(.EADDRINUSE)):
+            stop("TCP \(port) is already in use. Check for another copy of Mac Remote.")
+        case .failed(let error):
+            stop("Cannot listen on TCP \(port) · \(error.localizedDescription)")
+        case .ready:
+            listenerReady = true
+            if phase == .listening { status = "Listening on TCP \(port) · Capture off" }
+        default: break
+        }
+    }
+
     func stop(_ reason: String = "Stopped") {
         phase = .idle
         listener?.cancel()
         listener = nil
+        listenerReady = false
         endpoint = nil
         attempts = 0
         closeSession(notify: true)
@@ -220,7 +235,7 @@ final class Session: ObservableObject {
         closeSession(notify: false)
         if mode == .host, listener != nil {
             phase = .listening
-            status = "Disconnected · \(reason) · Listening for new approval"
+            status = "Disconnected · \(reason) · " + (listenerReady ? "Listening for new approval" : "Waiting for network")
         } else if mode == .viewer, endpoint != nil, attempts < 5 {
             phase = .retrying
             let delay = 1 << attempts

@@ -73,6 +73,14 @@ struct MainView: View {
                         SecureField("PKCS#12 password", text: $session.password)
                     }
                 } else {
+                    if session.phase == .listening && session.listenerReady {
+                        TimelineView(.periodic(from: .now, by: 5)) { _ in
+                            let hosts = Address.localHosts()
+                            Text(hosts.isEmpty ? "No private LAN or VPN address found." :
+                                 "LAN or VPN addresses · " + hosts.joined(separator: "   "))
+                                .textSelection(.enabled)
+                        }
+                    }
                     Text("Host SHA-256 · Verify with viewer over a trusted channel").foregroundStyle(.secondary)
                     Text(session.fingerprint).font(.system(.body, design: .monospaced)).textSelection(.enabled)
                 }

@@ -76,18 +76,30 @@ package final class Link {
     private var established = false
 
     package init(_ connection: NWConnection) { self.connection = connection }
+
+    // Network.framework can report a refusal as waiting instead of failed.
+    // Use the session's bounded retry schedule for an initial refusal only.
+    package static func connectionFailure(_ state: NWConnection.State, established: Bool, peer: String) -> String? {
+        switch state {
+        case .waiting where established: return nil
+        case .waiting(.posix(.ECONNREFUSED)), .failed(.posix(.ECONNREFUSED)):
+            return "Connection refused by \(peer). Check the address and click Listen in Share on the host."
+        case .failed(let error): return error.localizedDescription
+        case .cancelled: return "Connection closed."
+        default: return nil
+        }
+    }
+
     package func start() {
         connection.stateUpdateHandler = { [weak self] state in
             guard let self, !self.closed else { return }
-            switch state {
-            case .ready:
+            if let reason = Self.connectionFailure(state, established: self.established, peer: self.peer) {
+                self.fail(reason)
+            } else if case .ready = state {
                 guard !self.established else { self.pathChanged?(); return }
                 self.established = true
                 self.ready?()
                 self.next()
-            case .failed(let error): self.fail(error.localizedDescription)
-            case .cancelled: self.fail("Connection closed.")
-            default: break
             }
         }
         connection.pathUpdateHandler = { [weak self] _ in

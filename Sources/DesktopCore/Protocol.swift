@@ -130,6 +130,38 @@ package struct Pacing {
 }
 
 package enum Address {
+    // Show addresses assigned to this Mac without contacting a discovery service.
+    package static func localHosts() -> [String] {
+        var first: UnsafeMutablePointer<ifaddrs>?
+        guard getifaddrs(&first) == 0, let first else { return [] }
+        defer { freeifaddrs(first) }
+        var hosts = Set<String>()
+        var node: UnsafeMutablePointer<ifaddrs>? = first
+        while let current = node {
+            let entry = current.pointee
+            node = entry.ifa_next
+            guard entry.ifa_flags & UInt32(IFF_UP | IFF_LOOPBACK) == UInt32(IFF_UP),
+                  let addr = entry.ifa_addr,
+                  [AF_INET, AF_INET6].contains(Int32(addr.pointee.sa_family)) else { continue }
+            var buffer = [CChar](repeating: 0, count: Int(NI_MAXHOST))
+            guard getnameinfo(addr, socklen_t(addr.pointee.sa_len), &buffer, socklen_t(buffer.count),
+                              nil, 0, NI_NUMERICHOST) == 0 else { continue }
+            let name = String(cString: buffer)
+            if shareable(NWEndpoint.Host(name)) { hosts.insert(name) }
+        }
+        return hosts.sorted()
+    }
+
+    // Loopback belongs to the viewer itself. Link-local scopes can differ on the two Macs.
+    package static func shareable(_ host: NWEndpoint.Host) -> Bool {
+        guard allowed(host) else { return false }
+        switch host {
+        case .ipv4(let ip): return !ip.isLoopback && !ip.isLinkLocal
+        case .ipv6(let ip): return !ip.isLoopback && !ip.isLinkLocal
+        default: return false
+        }
+    }
+
     // Resolve once, then pass a numeric endpoint to Network.framework, including on retries.
     package static func resolve(_ name: String) throws -> NWEndpoint.Host {
         var info: UnsafeMutablePointer<addrinfo>?
