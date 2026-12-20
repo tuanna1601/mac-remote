@@ -14,6 +14,7 @@ private final class TestChannel: Channel {
     var acceptsImages = false
     var sent = [(Message, Data)]()
     var closed = false
+    var notified = false
     var onSend: ((Message) -> Void)?
     var onStart: (() -> Void)?
 
@@ -35,7 +36,7 @@ private final class TestChannel: Channel {
             }
         }
     }
-    func close(notify: Bool) { closed = true; receive = nil }
+    func close(notify: Bool) { closed = true; notified = notify; receive = nil }
 }
 
 private final class FixtureCapture: DisplayCapture {
@@ -418,12 +419,21 @@ final class SessionTests: XCTestCase {
     }
 
     @MainActor func testPairedSessionsTimeoutWhileHoldingInput() throws {
+        try checkInputInterruption(revoke: false)
+    }
+
+    @MainActor func testInputPermissionRevokedBeforeNextTick() throws {
+        try checkInputInterruption(revoke: true)
+    }
+
+    @MainActor private func checkInputInterruption(revoke: Bool) throws {
         let capture = FixtureCapture()
         var time = 100.0
+        var authorized = true
         var recorded = [CGEvent]()
         let pressed = expectation(description: "key and button held")
         let posted = expectation(description: "host acknowledged key after posting")
-        let events = RemoteInput(authorized: { true }, deliver: { event in
+        let events = RemoteInput(authorized: { authorized }, deliver: { event in
             recorded.append(event)
             if event.type == .leftMouseDown { pressed.fulfill() }
         })
@@ -474,11 +484,16 @@ final class SessionTests: XCTestCase {
         XCTAssertTrue(events.hasHeldInput)
         XCTAssertEqual(recorded.map(\.type), [.keyDown, .leftMouseDown])
         XCTAssertEqual(recorded.last?.location, CGPoint(x: -32, y: 28))
-        time += 7
-        // This packet arrives before the timer's next tick, after the liveness deadline.
+        if revoke { authorized = false } else { time += 7 }
+        // Deliver a key before the timer checks permissions and heartbeat liveness.
         let late = Input(.keyDown, code: 14, generation: 1)
         let server = try XCTUnwrap(clients.last?.other)
         try server.receive?(.input, JSONEncoder().encode(late))
+        if revoke {
+            XCTAssertTrue(server.notified, "End the peer session instead of initiating reconnect")
+            XCTAssertEqual(host.phase, .idle)
+            XCTAssertTrue(host.status.contains("permission"))
+        }
         XCTAssertTrue(capture.stopped)
         XCTAssertFalse(events.hasHeldInput)
         XCTAssertEqual(recorded.map(\.type), [.keyDown, .leftMouseDown, .keyUp, .leftMouseUp])

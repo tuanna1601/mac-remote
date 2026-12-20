@@ -415,7 +415,10 @@ final class Session: ObservableObject {
         case .input where mode == .host && control:
             let event = try JSONDecoder().decode(Input.self, from: data)
             guard approval?.permits(event) == true, let display else { return }
-            try events.post(event, in: display.bounds)
+            // End sharing if permission is revoked between timer ticks.
+            // Propagating the error to Link would trigger network recovery.
+            do { try events.post(event, in: display.bounds) }
+            catch { stop(error.localizedDescription); return }
             if event.kind == .keyDown, let id = event.probe {
                 var receipt = Data()
                 receipt.put(id)
