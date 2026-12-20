@@ -71,6 +71,11 @@ struct Fixture {
     }
 }
 
+private func p95Milliseconds(_ seconds: [Double]) -> String {
+    let index = (seconds.count * 95 + 99) / 100 - 1
+    return String(format: "%.3f", locale: Locale(identifier: "en_US_POSIX"), seconds.sorted()[index] * 1000)
+}
+
 func run() throws {
     let args = CommandLine.arguments
     if args.contains("--congestion") { try congestion(); return }
@@ -87,11 +92,11 @@ func run() throws {
         }
         return
     }
-    print("workload,width,height,samples,updates,baseline_bytes,delta_bytes,mismatched_pixels,metadata_misses,tile_roundtrip_ms,h264_bytes,h264_frames,h264_encode_ms")
+    print("workload,width,height,samples,updates,baseline_bytes,delta_bytes,mismatched_pixels,metadata_misses,tile_roundtrip_ms,h264_bytes,h264_frames,h264_encode_ms,tile_roundtrip_p95_ms,h264_decode_ms,h264_roundtrip_p95_ms")
     for name in workloads {
         var encoder = TileEncoder(), decoder = TileDecoder()
         var bytes = 0, initial = 0, updates = 0, differences = 0
-        var duration = 0.0, videoTime = 0.0
+        var roundTrips = [Double]()
         let video = args.contains("--h264") ? try Video(grid: grid) : nil
         let count = name == "idle" && !args.contains("--quick") ? 900 : frames
         for index in 0...count {
@@ -102,17 +107,14 @@ func run() throws {
                 else { bytes += batch.packet.count; updates += 1 }
                 try decoder.apply(batch.packet)
             }
-            duration += ProcessInfo.processInfo.systemUptime - start
+            roundTrips.append(ProcessInfo.processInfo.systemUptime - start)
             differences += try source.differences(from: decoder.image!)
-            let before = ProcessInfo.processInfo.systemUptime
             try video?.submit(source, at: index)
-            videoTime += ProcessInfo.processInfo.systemUptime - before
         }
-        let end = ProcessInfo.processInfo.systemUptime
-        try video?.finish()
-        videoTime += ProcessInfo.processInfo.systemUptime - end
-        let videoResult = video.map { "\($0.bytes),\($0.frames),\(Int(videoTime * 1000))" } ?? ",,"
-        print("\(name),\(grid.width),\(grid.height),\(count + 1),\(updates),\(initial),\(bytes),\(differences),\(encoder.metadataMisses),\(Int(duration * 1000)),\(videoResult)")
+        let tileTotal = Int(roundTrips.reduce(0, +) * 1000)
+        let encoded = video.map { "\($0.bytes),\($0.frames),\(Int($0.encodeSeconds * 1000))" } ?? ",,"
+        let decoded = video.map { "\(Int($0.decodeSeconds * 1000)),\(p95Milliseconds($0.roundTrips))" } ?? ","
+        print("\(name),\(grid.width),\(grid.height),\(count + 1),\(updates),\(initial),\(bytes),\(differences),\(encoder.metadataMisses),\(tileTotal),\(encoded),\(p95Milliseconds(roundTrips)),\(decoded)")
         guard differences == 0, name != "idle" || updates == 0 else { throw DesktopError.invalid }
     }
 }

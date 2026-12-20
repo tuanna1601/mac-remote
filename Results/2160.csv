@@ -1,5 +1,5 @@
-workload,width,height,samples,updates,baseline_bytes,delta_bytes,mismatched_pixels,metadata_misses,tile_roundtrip_ms,h264_bytes,h264_frames,h264_encode_ms
-idle,3840,2160,901,0,249990,0,0,0,1027,,,
-typing,3840,2160,31,30,250075,10452,0,0,183,,,
-scrolling,3840,2160,31,30,249990,2420046,0,0,635,,,
-video,3840,2160,31,30,3251040,106769947,0,0,3949,,,
+workload,width,height,samples,updates,baseline_bytes,delta_bytes,mismatched_pixels,metadata_misses,tile_roundtrip_ms,h264_bytes,h264_frames,h264_encode_ms,tile_roundtrip_p95_ms,h264_decode_ms,h264_roundtrip_p95_ms
+idle,3840,2160,901,0,249990,0,0,0,1112,,,,1.252,,
+typing,3840,2160,31,30,250075,10452,0,0,180,,,,3.483,,
+scrolling,3840,2160,31,30,249990,2420046,0,0,654,,,,19.897,,
+video,3840,2160,31,30,3251040,106769947,0,0,4199,,,,138.387,,
