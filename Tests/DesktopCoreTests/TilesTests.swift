@@ -90,6 +90,45 @@ final class TilesTests: XCTestCase {
         XCTAssertEqual(try frame.differences(from: dec.apply(batch.packet)), 0)
     }
 
+    func testCongestionAndRecovery() {
+        var rate = Pacing()
+        rate.budget = 2
+        XCTAssertEqual(rate.interval(bytes: 250_000), 1)
+        for _ in 0..<6 { rate.observe(bytes: 250_000, delay: 1, rtt: 0.1) }
+        XCTAssertEqual(rate.fps, 8)
+        XCTAssertEqual(rate.scale, 1)
+        for _ in 0..<6 { rate.observe(bytes: 250_000, delay: 1, rtt: 0.1) }
+        XCTAssertEqual(rate.scale, 0.5)
+        for _ in 0..<90 { rate.observe(bytes: 1024, delay: 0.11, rtt: 0.1) }
+        XCTAssertEqual(rate.scale, 0.75)
+        for step in 1...120 {
+            rate.observe(bytes: 1024, delay: step % 14 == 0 ? 0.25 : 0.11, rtt: 0.1)
+        }
+        XCTAssertEqual(rate.scale, 1)
+    }
+
+    func testQuietRecoveryRespectsScaleAndHeldInput() {
+        var rate = Pacing()
+        XCTAssertFalse(rate.recoverIdleScale(quietFor: 30))
+        for _ in 0..<12 {
+            rate.observe(bytes: 250_000, delay: 1, rtt: 0.1, allowRescale: false)
+        }
+        XCTAssertEqual(rate.fps, 8)
+        XCTAssertEqual(rate.scale, 1)
+        for _ in 0..<6 { rate.observe(bytes: 250_000, delay: 1, rtt: 0.1) }
+        XCTAssertEqual(rate.scale, 0.5)
+        for _ in 0..<90 {
+            rate.observe(bytes: 1024, delay: 0.11, rtt: 0.1, allowRescale: false)
+        }
+        XCTAssertEqual(rate.scale, 0.5)
+        XCTAssertFalse(rate.recoverIdleScale(quietFor: 1.99))
+        XCTAssertTrue(rate.recoverIdleScale(quietFor: 2))
+        XCTAssertEqual(rate.scale, 0.75)
+        XCTAssertTrue(rate.recoverIdleScale(quietFor: 2))
+        XCTAssertEqual(rate.scale, 1)
+        XCTAssertFalse(rate.recoverIdleScale(quietFor: 60))
+    }
+
     func testBackpressureAndDiscontinuity() throws {
         let queue = SampleBuffer()
         let grid = try Grid(129, 129)
@@ -112,5 +151,24 @@ final class TilesTests: XCTestCase {
         queue.offer(Sample(frame: initial, dirty: nil, time: 3))
         queue.offer(Sample(frame: initial, dirty: [], time: 4))
         XCTAssertNil(try XCTUnwrap(queue.take()).dirty)
+    }
+
+    func testInputAndFraming() throws {
+        let fit = Input.fit(CGSize(width: 1920, height: 1080), in: CGRect(x: 0, y: 0, width: 800, height: 600))
+        XCTAssertEqual(fit, CGRect(x: 0, y: 75, width: 800, height: 450))
+        let bounds = CGRect(x: -1920, y: 200, width: 1920, height: 1080)
+        XCTAssertEqual(Input(.move, x: 0.5, y: 0.5).point(in: bounds), CGPoint(x: -960, y: 740))
+        XCTAssertFalse(Input(.down, code: 6).valid)
+        XCTAssertFalse(Input(.move, x: .nan).valid)
+        XCTAssertFalse(Message.image.permits(Update.limit + 1))
+        XCTAssertFalse(Message.input.permits(1025))
+        XCTAssertFalse(Message.bind.permits(31))
+        XCTAssertThrowsError(try TLS.client("AB"))
+        XCTAssertNoThrow(try TLS.client(String(repeating: "A1", count: 32)))
+        XCTAssertNoThrow(try Address.resolve("100.100.0.5"))
+        XCTAssertNoThrow(try Address.resolve("192.168.2.4"))
+        XCTAssertNoThrow(try Address.resolve("fd7a:115c:a1e0::12"))
+        XCTAssertThrowsError(try Address.resolve("203.0.113.20"))
+        XCTAssertThrowsError(try Address.resolve("2001:db8::99"))
     }
 }
