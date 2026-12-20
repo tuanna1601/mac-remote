@@ -1,0 +1,1 @@
+date,app,host_mac,viewer_mac,os_versions,width,height,provider,path,host_network,viewer_network,workload,duration_s,app_mb_per_min,rtt_ms,p95_input_to_visible_ms,delivered_fps,host_cpu_pct,host_gpu_pct,viewer_cpu_pct,viewer_gpu_pct,text_quality,release_and_reconnect,notes

@@ -1,0 +1,7 @@
+workload,mbps,source_frames,batches,coalesced,bytes,lost_segments,peak_batch_bytes,final_fps_limit,final_scale,mismatched_pixels
+typing,10,450,112,338,159267,1,114340,30,1.0,0
+typing,2,450,111,339,44957,2,474,30,1.0,0
+typing,10,450,112,338,45353,1,474,30,1.0,0
+scrolling,10,450,86,364,3356258,24,114220,30,1.0,0
+scrolling,2,450,64,386,1517263,11,83206,8,0.5,0
+scrolling,10,450,100,350,2291941,17,82811,8,0.75,0

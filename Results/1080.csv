@@ -1,0 +1,5 @@
+workload,width,height,samples,updates,baseline_bytes,delta_bytes,mismatched_pixels,metadata_misses,tile_roundtrip_ms,h264_bytes,h264_frames,h264_encode_ms
+idle,1920,1080,901,0,114215,0,0,0,548,,,
+typing,1920,1080,31,30,114335,10452,0,0,83,,,
+scrolling,1920,1080,31,30,114215,1293099,0,0,266,,,
+video,1920,1080,31,30,521809,18094000,0,0,835,,,
