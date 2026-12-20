@@ -58,9 +58,12 @@ Scripts/build-app.sh
 .build/release/Benchmark --h264 --retina
 Scripts/software-comparison.sh
 Scripts/software-quality.sh
+Scripts/software-latency.sh
 ```
 
-`--quick` reduces each replay to three updates. `--h264` uses VideoToolbox low-latency rate control at 8 Mbps. Add `--realtime` to try the standard real-time encoder without that rate-control requirement. The last two scripts require FFmpeg with libx264. They pipe identical synthetic BGRA frames into a software encoder. The quality script decodes each moving workload and compares it to the original in RGB. No desktop recordings or credentials are written by the benchmarks.
+`--quick` reduces each replay to three updates. `--h264` uses VideoToolbox low-latency rate control at 8 Mbps. Add `--realtime` to try the standard real-time encoder without that rate-control requirement. The benchmark encodes one frame at a time, decodes to BGRA and checks the timestamp, pixel format and size. It fails on dropped frames. The encode and decode times are totals per workload. Each round-trip p95 measures per-frame codec time, excluding fixture generation, pixel comparison, network and presentation.
+
+The three software scripts require FFmpeg with libx264. They use the same synthetic BGRA frames. The quality script decodes each moving workload and compares it to the original in RGB. The latency script also needs `pkg-config` and FFmpeg development headers for libavcodec, libavutil and libswscale. It builds a separate command-line tool under `.build`. The app has no FFmpeg dependency. No desktop recordings or credentials are written by the benchmarks.
 
 For live acceptance, follow the [LAN and mobile matrix](PLAN.md#first-benchmark) and record each workload separately in [the measurement template](Results/live-template.csv). Use a high-speed camera to measure the time from physical input to a visible response. Record both the host and viewer loads and compare Apple Screen Sharing using the same hardware, image dimensions, route and workload. Do not use ACK timing as input latency.
 

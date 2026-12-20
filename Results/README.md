@@ -19,6 +19,19 @@ Apple silicon, macOS 15.7.3, release build. The benchmarks below use synthetic f
 
 [1080p](1080.csv) and [4K](2160.csv) replays had **zero mismatched pixels** on every sample. Each row includes one initial frame. Idle repeats it 900 times, representing 30 seconds at 30 fps in virtual time. Other rows have 30 subsequent frames each. Typing adds glyph-size marks and moves a caret. Scrolling pans over a generated editor. Video uses a moving full-screen pattern. Tile bytes include batch headers and indices, excluding transport framing. Timings cover encoding and reconstruction only. A 4K fixture does not exercise native Retina capture.
 
+## Per-frame codec time
+
+The table shows the 95th percentile in milliseconds for a single replay at each size. Both paths start with BGRA and finish with a reconstructed BGRA image. Each sample includes encoding and decoding. Idle tile samples after the first image measure the unchanged-image check. The [software H.264 replay](software-latency.csv) used FFmpeg 8.1.1, libx264 and a single-threaded decoder. Its times include conversion to and from YUV420P. All eight encoded byte counts matched the [original software comparison](software.csv).
+
+| Workload | 1080p tiles | 1080p software H.264 | 4K tiles | 4K software H.264 |
+| --- | ---: | ---: | ---: | ---: |
+| Idle | 0.910 | 4.393 | 1.252 | 15.213 |
+| Typing | 2.989 | 6.783 | 3.483 | 23.550 |
+| Scrolling | 9.589 | 7.395 | 19.897 | 21.993 |
+| Video | 29.928 | 11.873 | 138.387 | 30.701 |
+
+At 30 fps the frame interval is 33.3 ms. The 1080p tile video p95 leaves about 3.4 ms for everything else if stages run serially. The 4K tile video p95 exceeds four frame intervals. These measurements exclude capture, network, presentation and input. Each moving workload has only 31 samples. Repeat on the target Macs before choosing a production codec.
+
 ## Graphics decision
 
 Keep lossless tiles for the current prototype. [Software H.264](software.csv) used 1,209,438 bytes including the initial 1080p video frame versus 18,615,809 bytes for tiles. It also used fewer bytes for scrolling. Tiles used fewer bytes for idle and typing. Software H.264 used FFmpeg libx264, veryfast, zerolatency, yuv420p, 8 Mbps target and a keyframe interval of 60. The encoder received every frame, including idle repeats.
