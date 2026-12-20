@@ -61,3 +61,7 @@ Scripts/software-quality.sh
 `--quick` reduces each replay to three updates. `--h264` uses VideoToolbox low-latency rate control at 8 Mbps. Add `--realtime` to try the standard real-time encoder without that rate-control requirement. The last two scripts require FFmpeg with libx264. They pipe identical synthetic BGRA frames into a software encoder. The quality script decodes each moving workload and compares it to the original in RGB. No desktop recordings or credentials are written by the benchmarks.
 
 For live acceptance, follow the [LAN and mobile matrix](PLAN.md#first-benchmark) and record each workload separately in [the measurement template](Results/live-template.csv). Use a high-speed camera to measure the time from physical input to a visible response. Record both the host and viewer loads and compare Apple Screen Sharing using the same hardware, image dimensions, route and workload. Do not use ACK timing as input latency.
+
+## License
+
+[MIT](LICENSE)
