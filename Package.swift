@@ -6,6 +6,7 @@ let package = Package(
     platforms: [.macOS(.v14)],
     targets: [
         .target(name: "DesktopCore"),
+        .executableTarget(name: "Benchmark", dependencies: ["DesktopCore"]),
         .testTarget(name: "DesktopCoreTests", dependencies: ["DesktopCore"])
     ]
 )
