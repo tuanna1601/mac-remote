@@ -459,9 +459,13 @@ extension Session {
         }
     }
 
-    private func requireBaseline() {
+    private func suspendInput() {
         approval?.suspend()
         events.releaseAll()
+    }
+
+    private func requireBaseline() {
+        suspendInput()
         refresh = true
     }
 
@@ -536,6 +540,9 @@ extension Session {
             }
             return
         }
+        // Resize invalidates the pointer mapping. Missing damage metadata only
+        // requires new pixels, so keep the old grant until the ordered ACK.
+        if let latest, latest.grid != sample.frame.grid { suspendInput() }
         latest = sample.frame
         refresh = false
         busy = true
@@ -576,7 +583,6 @@ extension Session {
                     if batch.baseline { self.baselines += 1 }
                     self.imageBytes += batch.packet.count
                     if !local {
-                        if batch.baseline { self.events.releaseAll(); self.approval?.suspend() }
                         let size = batch.packet.count + 5
                         self.pacing.budget = self.budget
                         let sent = self.now
@@ -600,7 +606,16 @@ extension Session {
                 guard let self, self.codec === current, self.displayLink === link else { return }
                 switch result {
                 case .success(let frame):
-                    if current.decoder.sequence == 0 { self.awaitingBaseline = false }
+                    if current.decoder.sequence == 0 {
+                        if self.image?.grid == frame.grid && !self.awaitingBaseline {
+                            // Deliver the last move before the ACK switches input generations.
+                            self.flushMove()
+                            guard self.displayLink === link else { return }
+                        } else {
+                            self.pendingMove = nil
+                        }
+                        self.awaitingBaseline = false
+                    }
                     if self.awaitingBaseline {
                         // A delta already in flight must drain before the host can send the baseline.
                         self.controlLink?.send(.ack, data.subdata(in: 4..<12))

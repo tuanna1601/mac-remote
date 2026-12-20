@@ -183,6 +183,17 @@ final class SessionTests: XCTestCase {
         let events = try control.sent.filter { $0.0 == .input }.map { try JSONDecoder().decode(Input.self, from: $0.1) }
         XCTAssertEqual(events.map(\.kind), [.move, .down, .up])
         XCTAssertEqual(events.first?.x, 0.2)
+        let replacement = expectation(description: "same size baseline")
+        control.onSend = { if $0 == .ack { replacement.fulfill() } }
+        viewer.send(Input(.move, x: 0.4))
+        try display.receive?(.image, XCTUnwrap(encoder.encode(frame, dirty: nil)).packet)
+        wait(for: [replacement], timeout: 2)
+        let ordered = control.sent.filter { $0.0 == .input || $0.0 == .ack }
+        XCTAssertEqual(ordered.suffix(2).map(\.0), [.input, .ack])
+        let move = try JSONDecoder().decode(Input.self, from: XCTUnwrap(ordered.dropLast().last?.1))
+        XCTAssertEqual(move.x, 0.4)
+        XCTAssertEqual(move.generation, 1)
+        XCTAssertEqual(try ordered.last?.1.word(0), 2)
         display.pathChanged?()
         XCTAssertFalse(viewer.canSend)
         let draining = expectation(description: "drain pre-handoff delta")
@@ -211,7 +222,7 @@ final class SessionTests: XCTestCase {
         XCTAssertFalse(viewer.control)
         viewer.stop()
         XCTAssertEqual(viewer.phase, .idle)
-        XCTAssertEqual(control.sent.filter { $0.0 == .input }.count, 3)
+        XCTAssertEqual(control.sent.filter { $0.0 == .input }.count, 4)
     }
 
     @MainActor func testSettledDisplayRecoversWithoutAnotherDirtyFrame() throws {
@@ -336,6 +347,74 @@ final class SessionTests: XCTestCase {
         XCTAssertFalse(viewer.canSend)
         viewer.send(Input(.down))
         XCTAssertFalse(links.flatMap(\.sent).contains { $0.0 == .input })
+    }
+
+    @MainActor func testDragSurvivesMetadataLossButStopsOnResizeAndHandoff() throws {
+        let capture = FixtureCapture()
+        var recorded = [CGEventType]()
+        let events = RemoteInput(authorized: { true }, deliver: { recorded.append($0.type) })
+        let host = Session(events: events, makeCapture: { capture }, uptime: { 100 })
+        defer { host.stop() }
+        host.mode = .host
+        host.phase = .listening
+        host.selected = 42
+        host.displays = [Display(id: 42, name: "Fixture", bounds: CGRect(x: 0, y: 0, width: 64, height: 64),
+                                width: 64, height: 64)]
+        let display = TestChannel(), control = TestChannel()
+        host.register(display)
+        try display.receive?(.request, Data())
+        host.grant = true
+        host.approve()
+        host.register(control)
+        try control.receive?(.bind, XCTUnwrap(display.sent.last?.1))
+
+        func baseline(width: Int, first: Bool = false) throws -> Data {
+            let sent = expectation(description: "full image")
+            display.onSend = { if $0 == .image { sent.fulfill() } }
+            defer { display.onSend = nil }
+            if first {
+                try control.receive?(.refresh, Data())
+            } else {
+                let grid = try Grid(width, 64)
+                let frame = try Frame(grid, Data(repeating: 42, count: grid.bytes))
+                capture.samples.offer(Sample(frame: frame, dirty: nil, time: 100))
+            }
+            wait(for: [sent], timeout: 2)
+            let packet = try XCTUnwrap(display.sent.last?.1)
+            XCTAssertEqual(try packet.word(8), 0)
+            return packet.subdata(in: 4..<12)
+        }
+        func input(_ kind: Input.Kind, _ id: Data, code: Int = 0) throws {
+            let event = Input(kind, x: 0.5, y: 0.5, code: code, generation: try id.word(0))
+            try control.receive?(.input, JSONEncoder().encode(event))
+        }
+
+        let initial = try baseline(width: 64, first: true)
+        try control.receive?(.ack, initial)
+        try input(.keyDown, initial, code: 12)
+        try input(.down, initial)
+        let full = try baseline(width: 64)
+        try input(.move, initial)
+        XCTAssertEqual(recorded, [.keyDown, .leftMouseDown, .leftMouseDragged])
+        try control.receive?(.ack, full)
+        try input(.up, initial)
+        XCTAssertEqual(recorded.count, 3, "Ignore events from the replaced generation")
+        try input(.move, full)
+        XCTAssertEqual(recorded.last, .leftMouseDragged)
+        let resized = try baseline(width: 80)
+        XCTAssertEqual(recorded.suffix(2), [.keyUp, .leftMouseUp])
+        XCTAssertFalse(events.hasHeldInput)
+        try input(.down, full)
+        try input(.down, resized)
+        XCTAssertFalse(events.hasHeldInput)
+        try control.receive?(.ack, resized)
+        try input(.down, resized)
+        XCTAssertTrue(events.hasHeldInput)
+        control.pathChanged?()
+        XCTAssertFalse(events.hasHeldInput)
+        XCTAssertEqual(recorded.last, .leftMouseUp)
+        try input(.down, resized)
+        XCTAssertFalse(events.hasHeldInput)
     }
 
     @MainActor func testPairedSessionsTimeoutWhileHoldingInput() throws {
